@@ -1,7 +1,11 @@
-use std::collections::HashMap;
-use async_trait::async_trait;
 // Rhizome Behavior Tree Library
 //
+
+use async_trait::async_trait;
+use std::future::Future;
+use std::pin::Pin;
+use std::time::{Duration, Instant};
+
 /// Enum for all node types to enable async trait object usage
 pub enum NodeEnum<B: Blackboard> {
     Action(ActionNode<B>),
@@ -41,10 +45,6 @@ impl<B: Blackboard> Node<B> for NodeEnum<B> {
     }
 }
 
-use std::future::Future;
-use std::pin::Pin;
-use std::time::{Duration, Instant};
-
 /// Result type for behavior tree node execution
 pub type NodeResult = Result<NodeStatus, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -74,7 +74,6 @@ pub trait Node<B: Blackboard>: Send + Sync {
 /// Main behavior tree structure
 pub struct BehaviorTree<B: Blackboard> {
     root: NodeEnum<B>,
-    name: Option<&'static str>,
 }
 
 impl<B: Blackboard> BehaviorTree<B> {
@@ -83,7 +82,8 @@ impl<B: Blackboard> BehaviorTree<B> {
         let mut lines = vec!["flowchart TD".to_string()];
         let mut id_counter = 1;
         let mut node_ids = HashMap::new();
-        self.root._to_mermaid(&mut lines, &mut id_counter, &mut node_ids, None);
+        self.root
+            ._to_mermaid(&mut lines, &mut id_counter, &mut node_ids, None);
         lines.join("\n")
     }
 }
@@ -144,10 +144,7 @@ impl<B: Blackboard> NodeEnum<B> {
 
 impl<B: Blackboard> BehaviorTree<B> {
     pub fn new(root: NodeEnum<B>) -> Self {
-        Self { root, name: None }
-    }
-    pub fn with_name(root: NodeEnum<B>, name: &'static str) -> Self {
-        Self { root, name: Some(name) }
+        Self { root }
     }
 
     pub async fn tick(&mut self, blackboard: std::sync::Arc<std::sync::Mutex<B>>) -> NodeResult {
@@ -486,7 +483,10 @@ impl<B: Blackboard> Node<B> for SubtreeNode<B> {
 #[macro_export]
 macro_rules! action {
     ($action_fn:ident) => {
-        NodeEnum::Action($crate::meristem::ActionNode::with_name($action_fn, stringify!($action_fn)))
+        NodeEnum::Action($crate::meristem::ActionNode::with_name(
+            $action_fn,
+            stringify!($action_fn),
+        ))
     };
     ($action_fn:expr) => {
         NodeEnum::Action($crate::meristem::ActionNode::new($action_fn))
@@ -564,15 +564,17 @@ macro_rules! timeout {
 #[macro_export]
 macro_rules! behavior_tree {
     ($root:expr) => {{
-        let name = stringify!($root);
-        $crate::meristem::BehaviorTree::with_name($root, name)
+        $crate::meristem::BehaviorTree::new($root)
     }};
 }
 
 #[macro_export]
 macro_rules! subtree {
     ($tree:ident) => {
-        NodeEnum::Subtree($crate::meristem::SubtreeNode::new(Box::new($tree), stringify!($tree)))
+        NodeEnum::Subtree($crate::meristem::SubtreeNode::new(
+            Box::new($tree),
+            stringify!($tree),
+        ))
     };
 }
 
@@ -586,7 +588,7 @@ mod tests {
 
     #[derive(Debug)]
     struct TestBlackboard {
-    counter: i32,
+        counter: i32,
     }
 
     impl Blackboard for TestBlackboard {}
@@ -608,9 +610,7 @@ mod tests {
             }
         };
 
-        let blackboard = std::sync::Arc::new(std::sync::Mutex::new(TestBlackboard {
-            counter: 0,
-        }));
+        let blackboard = std::sync::Arc::new(std::sync::Mutex::new(TestBlackboard { counter: 0 }));
         let result = tree.tick(blackboard.clone()).await.unwrap();
 
         assert_eq!(result, NodeStatus::Success);
@@ -637,9 +637,7 @@ mod tests {
             }
         };
 
-        let blackboard = std::sync::Arc::new(std::sync::Mutex::new(TestBlackboard {
-            counter: 0,
-        }));
+        let blackboard = std::sync::Arc::new(std::sync::Mutex::new(TestBlackboard { counter: 0 }));
         let result = tree.tick(blackboard.clone()).await.unwrap();
 
         assert_eq!(result, NodeStatus::Success);
@@ -668,9 +666,7 @@ mod tests {
             }
         };
 
-        let blackboard = std::sync::Arc::new(std::sync::Mutex::new(TestBlackboard {
-            counter: 0,
-        }));
+        let blackboard = std::sync::Arc::new(std::sync::Mutex::new(TestBlackboard { counter: 0 }));
         let result = tree.tick(blackboard.clone()).await.unwrap();
 
         assert_eq!(result, NodeStatus::Success);
